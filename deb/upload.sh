@@ -46,7 +46,7 @@ deb-s3 upload --bucket $AWS_S3_BUCKET \
 cp $DEB_LIST /etc/apt/sources.list.d/
 apt-key add $ASC
 apt-get update
-apt-get install dvc
+apt-get install -y dvc
 dvc --help
 dvc doctor
 apt-get remove -y dvc

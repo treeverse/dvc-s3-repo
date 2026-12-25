@@ -1,0 +1,31 @@
+# https://nfpm.goreleaser.com/docs/configuration/
+name: dvc
+arch: amd64
+section: default
+version: ${DVC_PKG_VERSION}
+version_schema: none
+maintainer: DVC team <support@dvc.org>
+description: Data Version Control | Git for Data & Models
+homepage: https://dvc.org
+license: Apache-2.0
+
+contents:
+  - src: dist/dvc
+    dst: /usr/lib/dvc
+    type: tree
+  - src: ../lib/dvc/dvc
+    dst: /usr/bin/dvc
+    type: symlink
+  - src: build/completions/dvc.bash
+    dst: /etc/bash_completion.d/dvc
+    type: config
+  - src: build/completions/_dvc
+    dst: /usr/share/zsh/site-functions/_dvc
+
+overrides:
+  deb:
+    depends:
+      - git (>= 1.7.0)
+  rpm:
+    depends:
+      - git >= 1.7.0

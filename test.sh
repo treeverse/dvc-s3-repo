@@ -15,8 +15,8 @@ fi
 git clone https://github.com/iterative/example-get-started
 
 pushd example-get-started
-uv pip install --system -r src/requirements.txt
-uv pip uninstall --system dvc
+uv pip install -r src/requirements.txt
+uv pip uninstall dvc
 
 dvc doctor
 dvc doctor | head -1 | grep $pkg

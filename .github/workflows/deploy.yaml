@@ -2,28 +2,29 @@ name: Deploy deb/rpm to s3 repo
 on:
   push:
     branches: main
+    paths: [dvc_version.txt]
   pull_request: {}
+  # Publishes the current version again, e.g. after fixing a failed upload.
   workflow_dispatch:
+    inputs:
+      pkg:
+        description: Package to publish
+        type: choice
+        options: [both, deb, rpm]
+        default: both
 jobs:
   pkgs:
     name: ${{ matrix.pkg }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - pkg: deb
-            build_context: docker/deb
-            upload_context: docker/deb
-            download_url: https://downloads.dvc.org/deb/pool/stable/d/dv/dvc_{0}_amd64.deb
-          - pkg: rpm
-            build_context: docker/rpm-builder
-            upload_context: docker/rpm-uploader
-            download_url: https://downloads.dvc.org/rpm/dvc-{0}-1.x86_64.rpm
+        pkg: [deb, rpm]
     environment: aws
+    env:
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.pkg == 'both' || inputs.pkg == matrix.pkg) }}
     permissions:
       contents: read
       id-token: write
-      packages: write
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -38,80 +39,36 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v4
-
-    - name: Login to GHCR
-      uses: docker/login-action@v4
-      with:
-        registry: ghcr.io
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Build Docker image
-      uses: docker/build-push-action@v7
-      with:
-        context: ${{ matrix.build_context }}
-        load: true
-        tags: ${{ matrix.pkg }}
-        cache-from: |
-          type=gha,scope=${{ matrix.pkg }}
-          type=registry,ref=ghcr.io/${{ github.repository }}/cache:${{ matrix.pkg }}
-        cache-to: |
-          type=gha,scope=${{ matrix.pkg }},mode=max
-          type=registry,ref=ghcr.io/${{ github.repository }}/cache:${{ matrix.pkg }},mode=max
-    - name: Write build marker
-      run: echo 'PKG = "${{ matrix.pkg }}"' > dvc/dvc/_build.py
+    - name: Build builder image
+      run: docker build -t builder docker/builder
     - name: Build
       run: >
         docker run --rm
         -v ${{ github.workspace }}:/dvc-s3-repo
         -w /dvc-s3-repo
-        ${{ matrix.pkg }}
+        builder
         ./build.sh ${{ matrix.pkg }}
+    - name: Build rpm test image
+      if: ${{ matrix.pkg == 'rpm' }}
+      run: docker build -t rpm-test docker/rpm-test
     - name: Test
       run: >
         docker run --rm
         -v ${{ github.workspace }}:/dvc-s3-repo
         -w /dvc-s3-repo
-        ${{ matrix.pkg }}
+        ${{ matrix.pkg == 'rpm' && 'rpm-test' || 'builder' }}
         ./test.sh ${{ matrix.pkg }}
 
-    - name: Check if version already published
-      id: published
-      env:
-        DOWNLOAD_URL: ${{ format(matrix.download_url, env.DVC_VERSION) }}
-      run: |
-        code=$(curl -sI -o /dev/null -w '%{http_code}' "$DOWNLOAD_URL")
-        if [ "$code" = "200" ]; then
-          echo "exists=true" >> "$GITHUB_OUTPUT"
-        elif [ "$code" = "403" ]; then
-          echo "exists=false" >> "$GITHUB_OUTPUT"
-        else
-          echo "::error::Unexpected status $code checking $DOWNLOAD_URL"
-          exit 1
-        fi
-
     - uses: aws-actions/configure-aws-credentials@v6
-      if: ${{ steps.published.outputs.exists != 'true' && github.ref == 'refs/heads/main' }}
+      if: ${{ env.PUBLISH == 'true' }}
       with:
         aws-region: us-east-2
         role-to-assume: arn:aws:iam::977611293394:role/dvc-s3-repo-deploy-${{ matrix.pkg }}
     - name: Build uploader image
-      if: ${{ steps.published.outputs.exists != 'true' && github.ref == 'refs/heads/main' }}
-      uses: docker/build-push-action@v7
-      with:
-        context: ${{ matrix.upload_context }}
-        load: true
-        tags: ${{ matrix.pkg }}-uploader
-        cache-from: |
-          type=gha,scope=${{ matrix.pkg }}-uploader
-          type=registry,ref=ghcr.io/${{ github.repository }}/cache:${{ matrix.pkg }}-uploader
-        cache-to: |
-          type=gha,scope=${{ matrix.pkg }}-uploader,mode=max
-          type=registry,ref=ghcr.io/${{ github.repository }}/cache:${{ matrix.pkg }}-uploader,mode=max
+      if: ${{ env.PUBLISH == 'true' }}
+      run: docker build -t ${{ matrix.pkg }}-uploader docker/${{ matrix.pkg }}-uploader
     - name: Upload
-      if: ${{ steps.published.outputs.exists != 'true' && github.ref == 'refs/heads/main' }}
+      if: ${{ env.PUBLISH == 'true' }}
       env:
         GPG_ITERATIVE_ASC: ${{ secrets.GPG_ITERATIVE_ASC }}
         GPG_ITERATIVE_PASS: ${{ secrets.GPG_ITERATIVE_PASS }}
