@@ -26,7 +26,7 @@ aws s3 cp $ASC s3://$AWS_S3_BUCKET/$AWS_S3_PREFIX/
 aws s3 cp $ASC s3://$AWS_S3_BUCKET/$AWS_S3_PREFIX/gpg/
 
 printenv GPG_ITERATIVE_ASC > Iterative.secret.asc
-gpg2 --no-tty --batch --passphrase-file ~/iterative.pass --pinentry-mode loopback --import Iterative.secret.asc
+gpg2 --no-tty --batch --passphrase-file $HOME/iterative.pass --pinentry-mode loopback --import Iterative.secret.asc
 
 rm -rf $RPM_S3_DIR
 git clone https://github.com/iterative/rpm-s3 $RPM_S3_DIR --recurse-submodules
@@ -43,7 +43,7 @@ $RPM_S3_DIR/bin/rpm-s3 -vvv \
   --visibility None \
   --sign \
   --gpg-bin gpg2 \
-  --gpg-options="--no-tty --batch --passphrase-file ~/iterative.pass  --pinentry-mode loopback" \
+  --gpg-options="--no-tty --batch --passphrase-file $HOME/iterative.pass  --pinentry-mode loopback" \
   $PKG
 
 cp $RPM_REPO /etc/yum.repos.d/
